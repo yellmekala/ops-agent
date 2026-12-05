@@ -15,6 +15,8 @@ spring:
 server:
   port: ${OPSAGENT_PORT:8095}
   shutdown: graceful
+  # Behind an AWS ALB (TLS terminated at the load balancer): honour X-Forwarded-* headers.
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
 
 management:
   endpoints:
@@ -68,14 +70,14 @@ opsagent:
     base-url: ${OPSAGENT_GATEWAY_URL:http://localhost:8080}
     # Keycloak client credentials, client `ops-agent-gateway`. The secret is environment only.
     token-uri: ${OPSAGENT_GATEWAY_TOKEN_URI:http://localhost:8190/realms/platform/protocol/openid-connect/token}
-    client-id: ops-agent-gateway
+    client-id: ${OPSAGENT_GATEWAY_CLIENT_ID:ops-agent-gateway}
     client-secret: ${OPSAGENT_GATEWAY_CLIENT_SECRET:}
     timeout: 30s
     token-early-skew: 30s
   mail:
-    from: ops-agent@gateway.invalid
-    owner-domain: gateway.invalid
-    fallback-owner: platform-oncall
+    from: ${OPSAGENT_MAIL_FROM:ops-agent@gateway.invalid}
+    owner-domain: ${OPSAGENT_MAIL_OWNER_DOMAIN:gateway.invalid}
+    fallback-owner: ${OPSAGENT_MAIL_FALLBACK_OWNER:platform-oncall}
   # Run recovery (ADR-0001): a run whose holder stopped renewing its heartbeat is claimed by any instance. A run that
   # had made no model call is resubmitted; one whose model call or email may have happened is closed as unknown and
   # the owner gets a notice. stale-after must be well above heartbeat-every.
