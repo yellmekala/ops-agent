@@ -138,7 +138,8 @@ There is no retry, so a step that may have happened is not repeated (ADR-0001). 
 | `opsagent.webhook.token` (`OPSAGENT_WEBHOOK_TOKEN`) | empty; required while legacy is enabled | legacy bearer token for `/alerts` |
 | `opsagent.webhook.legacy-enabled` (`OPSAGENT_LEGACY_WEBHOOK_ENABLED`) | true | switch for the shared token |
 | `opsagent.webhook.tenant` (`OPSAGENT_LEGACY_TENANT`) | `legacy` | tenant of legacy-token runs |
-| `opsagent.security.issuer` (`OPSAGENT_JWT_ISSUER`) | `http://localhost:8190/realms/platform` | JWT issuer |
+| `opsagent.security.issuer` (`OPSAGENT_JWT_ISSUER`) | `http://localhost:8190/realms/platform` | JWT issuer. Live (ALB): `https://auth.attestlab.pro/realms/platform` |
+| `server.forward-headers-strategy` (`SERVER_FORWARD_HEADERS_STRATEGY`) | `framework` | honour `X-Forwarded-*` from the ALB (`https://agent.attestlab.pro`); `none` to disable |
 | `opsagent.security.jwk-set-uri` (`OPSAGENT_JWT_JWK_SET_URI`) | empty | JWKS; empty (and no key location) = legacy-only |
 | `opsagent.security.public-key-location` (`OPSAGENT_JWT_PUBLIC_KEY_LOCATION`) | empty | PEM public key, tests |
 | `opsagent.security.audience` (`OPSAGENT_JWT_AUDIENCE`) / `clock-skew` | `ops-agent` / 30s | required audience, skew |
@@ -237,3 +238,31 @@ From the latest report files in `target/` (local run, 2026-11-12):
 6. The `CLAUDE.md` rule "no payload in logs" holds for `TriageService`. But `TriageMailer` puts label values and the
    `summary` annotation in the email by design, and `OpsTools` returns a refusal string that lists the configured
    health service names to the model (`OpsTools.java:130`).
+
+## 9. Cloud (ECS Fargate ARM64, Cloud Map `platform.internal`)
+
+Port `8095` (`OPSAGENT_PORT`). Health: `GET /actuator/health` (no auth; only `health` is exposed). Alertmanager webhook:
+`POST /alerts` (v4 payload; bearer token or JWT with `OPS_ALERT_SENDER`). Image base `eclipse-temurin:21-jre` and
+`gcr.io/distroless/java21-debian12:nonroot` are multi-arch (amd64 and arm64); build the image on or for linux/arm64.
+Alert rules are not in this repo: they live in the ai-gateway repo (`deploy/prometheus/rules/gateway.rules.yml`).
+ops-agent has no Loki client: `searchLogs` reads ECS JSON files from `OPSAGENT_LOG_DIR`, so `loki.platform.internal` is
+NOT USED until a Loki tool exists. The runbook is a file (`OPSAGENT_RUNBOOK`), not a URL: bake or mount it in the task.
+
+| Env var | Live value |
+|---|---|
+| `OPSAGENT_PORT` | `8095` |
+| `OPSAGENT_PROMETHEUS_URL` | `http://prometheus.platform.internal:9090` |
+| `OPSAGENT_GATEWAY_URL` | `http://gateway.platform.internal:<gateway port>` |
+| `OPSAGENT_GATEWAY_READINESS` | `http://gateway.platform.internal:<mgmt port>/actuator/health/readiness` |
+| `OPSAGENT_GATEWAY_TOKEN_URI` | `https://auth.attestlab.pro/realms/platform/protocol/openid-connect/token` |
+| `OPSAGENT_GATEWAY_CLIENT_ID` | `ops-agent-gateway` (default) |
+| `OPSAGENT_GATEWAY_CLIENT_SECRET` | secret (Secrets Manager) |
+| `OPSAGENT_JWT_ISSUER` | `https://auth.attestlab.pro/realms/platform` |
+| `OPSAGENT_JWT_JWK_SET_URI` | `https://auth.attestlab.pro/realms/platform/protocol/openid-connect/certs` |
+| `OPSAGENT_JWT_AUDIENCE` | `ops-agent` (default) |
+| `OPSAGENT_WEBHOOK_TOKEN`, `OPSAGENT_LEGACY_WEBHOOK_ENABLED` | secret; set legacy to `false` when Alertmanager uses OAuth2 |
+| `OPSAGENT_DB_URL` / `_USER` / `_PASSWORD` | RDS Postgres JDBC URL / user / secret |
+| `OPSAGENT_SMTP_HOST` / `_PORT` | SMTP relay (SES SMTP endpoint not wired: no auth or TLS config) |
+| `OPSAGENT_MAIL_FROM`, `OPSAGENT_MAIL_OWNER_DOMAIN`, `OPSAGENT_MAIL_FALLBACK_OWNER` | sender, recipient domain, fallback owner |
+| `OPSAGENT_LOG_DIR`, `OPSAGENT_RUNBOOK`, `OPSAGENT_DASHBOARD_URL` | mounted log dir, runbook file path, Grafana link |
+| `SERVER_FORWARD_HEADERS_STRATEGY` | `framework` (behind ALB) |
